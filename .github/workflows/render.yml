@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "preview_5sec_cycles = 5s Scene 1 test | auto_8_scenes = full 40s | custom_blend_farm = custom_scene.blend"
+        description: "preview_5sec_cycles = 5s test | auto_8_scenes = full 40s | custom_blend_farm = custom_scene.blend"
         required: true
         default: "preview_5sec_cycles"
         type: choice
@@ -13,7 +13,7 @@ on:
           - auto_8_scenes
           - custom_blend_farm
       quality:
-        description: "fast_preview = ~3 min test | cinema_1080 = crisp 1080p (~15-22m) | ultra_1080 = max samples"
+        description: "fast_preview = ~3 min | cinema_1080 = crisp 1080p | ultra_1080 = max samples"
         required: true
         default: "fast_preview"
         type: choice
@@ -32,13 +32,21 @@ on:
 
 jobs:
   render-parallel:
-    name: Render Slot ${{ matrix.slot }}
+    name: "Render Slot ${{ matrix.slot }}"
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        slot: [1, 2, 3, 4, 5, 6, 7, 8]
+        slot:
+          - 1
+          - 2
+          - 3
+          - 4
+          - 5
+          - 6
+          - 7
+          - 8
 
     steps:
       - name: Skip slots 2-8 during 5-second preview
@@ -52,11 +60,11 @@ jobs:
           fi
 
       - name: Checkout repository
-        if: steps.guard.outputs.skip != 'true'
+        if: ${{ steps.guard.outputs.skip != 'true' }}
         uses: actions/checkout@v4
 
-      - name: Install headless Blender 4.2 system libraries & fonts
-        if: steps.guard.outputs.skip != 'true'
+      - name: Install headless Blender 4.2 system libraries and fonts
+        if: ${{ steps.guard.outputs.skip != 'true' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -67,7 +75,7 @@ jobs:
             fonts-dejavu-core fonts-liberation xz-utils curl unzip
 
       - name: Auto-unzip V3 project archive if present
-        if: steps.guard.outputs.skip != 'true'
+        if: ${{ steps.guard.outputs.skip != 'true' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -78,15 +86,15 @@ jobs:
           test -f "config.json"
 
       - name: Cache Blender 4.2.0 LTS
-        if: steps.guard.outputs.skip != 'true'
+        if: ${{ steps.guard.outputs.skip != 'true' }}
         id: cache-blender
         uses: actions/cache@v4
         with:
-          path: ~/blender-4.2.0
-          key: blender-4.2.0-linux-x64-v3
+          path: "~/blender-4.2.0"
+          key: "blender-4.2.0-linux-x64-v3"
 
       - name: Download Blender 4.2.0 LTS if not cached
-        if: steps.guard.outputs.skip != 'true' && steps.cache-blender.outputs.cache-hit != 'true'
+        if: ${{ steps.guard.outputs.skip != 'true' && steps.cache-blender.outputs.cache-hit != 'true' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -97,8 +105,8 @@ jobs:
           rm -f /tmp/blender.tar.xz
           test -x "$HOME/blender-4.2.0/blender"
 
-      - name: Render Scene / Chunk with Cycles CPU + OpenImageDenoise
-        if: steps.guard.outputs.skip != 'true'
+      - name: Render Scene or Chunk with Cycles CPU
+        if: ${{ steps.guard.outputs.skip != 'true' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -135,17 +143,17 @@ jobs:
               --out "rendered_frames/scene_${SLOT_PAD}"
           fi
 
-      - name: Upload rendered frames & editable .blend artifact
-        if: steps.guard.outputs.skip != 'true'
+      - name: Upload rendered frames and blend artifact
+        if: ${{ steps.guard.outputs.skip != 'true' }}
         uses: actions/upload-artifact@v4
         with:
-          name: frames-slot-${{ matrix.slot }}
-          path: rendered_frames/
+          name: "frames-slot-${{ matrix.slot }}"
+          path: "rendered_frames/"
           retention-days: 5
           if-no-files-found: error
 
   stitch-final:
-    name: Stitch Final Cinema MP4 + Audio Sync
+    name: Stitch Final Cinema MP4 and Audio Sync
     needs: render-parallel
     runs-on: ubuntu-latest
 
@@ -153,7 +161,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install FFmpeg & unzip
+      - name: Install FFmpeg and unzip
         shell: bash
         run: |
           set -euo pipefail
@@ -170,12 +178,11 @@ jobs:
       - name: Download rendered chunks
         uses: actions/download-artifact@v4
         with:
-          path: rendered_frames
-          pattern: frames-slot-*
+          path: "rendered_frames"
+          pattern: "frames-slot-*"
           merge-multiple: true
 
-      - name: Stitch MP4 & sync trimmed Rathinamo audio
-        id: stitch
+      - name: Stitch MP4 and sync trimmed Rathinamo audio
         shell: bash
         run: |
           set -euo pipefail
@@ -184,33 +191,30 @@ jobs:
           else
             FPS=24
           fi
-          OUT_NAME="rathinamo_minecraft_glow_v3.mp4"
+          mkdir -p final_output
+          OUT_NAME="final_output/rathinamo_minecraft_glow_v3.mp4"
           if [ "${{ inputs.mode }}" = "preview_5sec_cycles" ]; then
-            OUT_NAME="rathinamo_5sec_glow_preview.mp4"
+            OUT_NAME="final_output/rathinamo_5sec_glow_preview.mp4"
           fi
           python3 scripts/stitch_video.py \
             --frames-root rendered_frames \
             --fps "$FPS" \
             --mode "${{ inputs.mode }}" \
             --output "$OUT_NAME"
-          echo "out_file=$OUT_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Upload Final MP4 Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Rathinamo-Minecraft-Glow-V3-Video
-          path: ${{ steps.stitch.outputs.out_file }}
+          name: "Rathinamo-Minecraft-Glow-V3-Video"
+          path: "final_output/*.mp4"
           retention-days: 14
           if-no-files-found: error
 
-      - name: Upload Editable Scene .blend Files
-        if: inputs.mode != 'custom_blend_farm'
+      - name: Upload Editable Scene Blend Files
+        if: ${{ inputs.mode != 'custom_blend_farm' }}
         uses: actions/upload-artifact@v4
         with:
-          name: Rathinamo-Editable-Blend-Scenes
-          path: rendered_frames/**/*.blend
+          name: "Rathinamo-Editable-Blend-Scenes"
+          path: "rendered_frames/**/*.blend"
           retention-days: 7
           if-no-files-found: ignore
-```[cite: 27]
-
-Before committing, quickly check that `Render Slot ${{ matrix.slot }}` has **no `\`** before `$`.
